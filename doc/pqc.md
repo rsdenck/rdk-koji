@@ -3,7 +3,7 @@
 The `pqc/*` modules are the start of post-quantum cryptography primitives written in Koji. They
 are implemented in Koji, with no external cryptographic library.
 
-Current status: foundation only. This is not a complete PQC suite and it has no independent
+Current status: foundation and ML-KEM. This is not a complete PQC suite and it has no independent
 security certification.
 
 ## Modules
@@ -13,6 +13,8 @@ security certification.
 - `pqc/entropy`: random bytes from the system random source.
 - `pqc/sha3`: SHA-3-256 and SHA-3-512 (FIPS 202).
 - `pqc/shake`: SHAKE128 and SHAKE256 (FIPS 202).
+- `pqc/xof`: a Keccak absorb/squeeze state used by SHAKE-based sampling.
+- `pqc/mlkem`: ML-KEM-512, ML-KEM-768 and ML-KEM-1024 (FIPS 203).
 
 ## SHA-3 and SHAKE
 
@@ -52,9 +54,34 @@ It returns `Err` when the system source is unavailable.
 sets every byte of a mutable byte list to zero. Wiping clears that list value, but it cannot erase
 other copies that may exist.
 
+## ML-KEM
+
+```kj
+import { mlkem768, generateKeyPair, encapsulate, decapsulate } from 'pqc/mlkem'
+
+match (generateKeyPair(mlkem768())) {
+    Ok(pair) => {
+        match (encapsulate(mlkem768(), pair.ek, messageSeed)) {
+            Ok(enc) => {
+                // enc.sharedSecret is the 32-byte shared key
+                // decapsulate(mlkem768(), pair.dk, enc.ciphertext) returns the same key
+            }
+            Err(e) => print(e.message)
+        }
+    }
+    Err(e) => print(e.message)
+}
+```
+
+`keyGen(params, d, z)` is the deterministic FIPS 203 constructor (32-byte `d` and `z`).
+`generateKeyPair(params)` reads seeds from the system random source. `encapsulate` takes a 32-byte
+message seed and returns a ciphertext and a 32-byte shared key. `decapsulate` performs implicit
+rejection as specified by FIPS 203.
+
 ## Limits
 
-- Only SHA-3-256, SHA-3-512, SHAKE128, SHAKE256, hex encoding, byte helpers and system entropy are
-  implemented.
-- ML-KEM, ML-DSA and SLH-DSA are not implemented yet.
-- No security claim of production readiness or FIPS certification is made.
+- SHA-3-256, SHA-3-512, SHAKE128, SHAKE256, hex encoding, byte helpers, system entropy and ML-KEM
+  (512/768/1024) are implemented.
+- ML-DSA and SLH-DSA are not implemented yet.
+- The code is written in Koji and validated against selected official ACVP vectors, but there is no
+  claim of production readiness or FIPS certification.

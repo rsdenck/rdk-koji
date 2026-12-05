@@ -1,0 +1,103 @@
+// A Keccak extendable-output state (FIPS 202): bytes are absorbed, then squeezed in any length.
+// This is the sponge after padding, ready to produce output.
+
+import { keccak, absorbBlock } from 'pqc/core'
+
+export type Xof = {
+    state: int[]
+    rate: int
+    laneCount: int
+    buffer: byte[]
+    index: int
+}
+
+function shr64(value: int, n: int): int {
+    if (n <= 0) { return value }
+
+    if (n >= 64) { return 0 }
+
+    return (value >> n) & (-1 ^ (-1 << (64 - n)))
+}
+
+function emptyLanes(): int[] {
+    mut state: int[] = []
+    mut i = 0
+
+    while (i < 25) {
+        state.push(0)
+        i = i + 1
+    }
+
+    return state
+}
+
+function zeroBytes(count: int): byte[] {
+    mut out: byte[] = []
+    mut i = 0
+
+    while (i < count) {
+        out.push(byte(0))
+        i = i + 1
+    }
+
+    return out
+}
+
+// An XOF over `input`: `rate` bytes per block, `suffix` as the domain separator (0x1F for SHAKE).
+export function make(input: byte[], rate: int, suffix: int): Xof {
+    mut state = emptyLanes()
+    immut laneCount = rate / 8
+    mut at = 0
+
+    while (at + rate <= input.length()) {
+        absorbBlock(mut state, input, at, laneCount)
+        at = at + rate
+    }
+
+    mut tail = zeroBytes(rate)
+    mut remaining = at
+
+    while (remaining < input.length()) {
+        tail[remaining - at] = input[remaining]
+        remaining = remaining + 1
+    }
+
+    immut padAt = input.length() - at
+    tail[padAt] = byte(int(tail[padAt]) ^ suffix)
+    tail[rate - 1] = byte(int(tail[rate - 1]) ^ 0x80)
+    absorbBlock(mut state, tail, 0, laneCount)
+
+    return { state: state, rate: rate, laneCount: laneCount, buffer: zeroBytes(rate), index: rate }
+}
+
+// Squeezes `length` bytes from `xof`.
+export function squeeze(mut xof: Xof, length: int): byte[] {
+    mut out: byte[] = []
+    mut produced = 0
+
+    while (produced < length) {
+        if (xof.index >= xof.rate) {
+            mut lane = 0
+
+            while (lane < xof.laneCount) {
+                mut offset = 0
+
+                while (offset < 8) {
+                    xof.buffer[lane * 8 + offset] = byte(shr64(xof.state[lane], offset * 8) & 255)
+                    offset = offset + 1
+                }
+
+                lane = lane + 1
+            }
+
+            keccak(mut xof.state)
+            xof.index = 0
+        }
+
+        out.push(xof.buffer[xof.index])
+        xof.index = xof.index + 1
+        produced = produced + 1
+    }
+
+    return out
+}

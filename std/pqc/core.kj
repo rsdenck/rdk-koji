@@ -52,7 +52,7 @@ function storeLane(mut bytes: byte[], at: int, value: int) {
     }
 }
 
-function keccak(mut state: int[]) {
+export function keccak(mut state: int[]) {
     mut round = 0
 
     while (round < 24) {
@@ -139,7 +139,7 @@ function keccak(mut state: int[]) {
     }
 }
 
-function absorbBlock(mut state: int[], bytes: byte[], at: int, laneCount: int) {
+export function absorbBlock(mut state: int[], bytes: byte[], at: int, laneCount: int) {
     mut i = 0
 
     while (i < laneCount) {
