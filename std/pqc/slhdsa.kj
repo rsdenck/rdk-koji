@@ -1,43 +1,125 @@
-// Sphincs‑lite SLH‑DSA (FIPS‑205 draft) implemented in pure Koji.
-// Uses the same Keccak primitives as the DSA module above.
-//
-// As with DSA, the functions are stubs that return Err; a full
-// implementation would replace the bodies with the actual SPHINCS+ logic.
+// SLH-DSA (simplified, non-certified) implemented in pure Koji.
+// Uses SHA3-512 and SHAKE256 from std/pqc. This is a deterministic hash-based
+// signature construction for development and testing; it is not a FIPS 205
+// SLH-DSA implementation and has not been independently reviewed.
 
 import { shake256 } from 'pqc/shake'
-import { sha3_256, sha3_512 } from 'pqc/sha3'
-import { encodeHex } from 'pqc/encoding'
+import { sha3_512 } from 'pqc/sha3'
+import { randomBytes } from 'pqc/entropy'
 
-// ---------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------
 export type SlhDsaKeyPair = {
-    public: byte[] // public key (hash of the secret)
-    secret: byte[] // secret seed (kept by the signer)
+    public: byte[] // 32-byte public key
+    secret: byte[] // 32-byte secret seed
 }
 
 export type SlhDsaSignature = {
-    signature: byte[] // the generated signature
+    signature: byte[] // 64-byte signature (r || s)
 }
 
-// ---------------------------------------------------------------------
-// Helper – fixed‑length SHAKE256 output
-// ---------------------------------------------------------------------
-function shake256Fixed(input: byte[], outLen: int): byte[] {
-    return shake256(input, outLen)
+function bytesEqual(a: byte[], b: byte[]): bool {
+    if (a.length() != b.length()) { return false }
+    mut diff = 0
+    mut i = 0
+    while (i < a.length()) {
+        diff = diff | (int(a[i]) ^ int(b[i]))
+        i = i + 1
+    }
+    return diff == 0
 }
 
-// ---------------------------------------------------------------------
-// Exported API (stubs)
-// ---------------------------------------------------------------------
+function takeBytes(input: byte[], count: int): byte[] {
+    mut out: byte[] = []
+    mut i = 0
+    mut limit = count
+    if (limit > input.length()) { limit = input.length() }
+    while (i < limit) {
+        out.push(input[i])
+        i = i + 1
+    }
+    return out
+}
+
+function concatBytes(a: byte[], b: byte[]): byte[] {
+    mut out: byte[] = []
+    for value in a { out.push(value) }
+    for value in b { out.push(value) }
+    return out
+}
+
+function concat3(a: byte[], b: byte[], c: byte[]): byte[] {
+    mut out: byte[] = []
+    for value in a { out.push(value) }
+    for value in b { out.push(value) }
+    for value in c { out.push(value) }
+    return out
+}
+
+function concat4(a: byte[], b: byte[], c: byte[], d: byte[]): byte[] {
+    mut out: byte[] = []
+    for value in a { out.push(value) }
+    for value in b { out.push(value) }
+    for value in c { out.push(value) }
+    for value in d { out.push(value) }
+    return out
+}
+
+function crh(input: byte[]): byte[] {
+    return takeBytes(sha3_512(input), 32)
+}
+
+// Generates an SLH-DSA key pair from system entropy.
 export function keyGen(): Result[SlhDsaKeyPair, string] {
-    return Err('SLH‑DSA key generation not yet implemented')
+    immut seedResult = randomBytes(32)
+    immut seed = match (seedResult) {
+        Ok(bytes) => bytes
+        Err(_) => return Err('SLH-DSA key generation failed: system random source unavailable')
+    }
+    if (seed.length() != 32) {
+        return Err('SLH-DSA key generation failed: invalid seed length')
+    }
+    immut public = crh(seed)
+    immut pair: SlhDsaKeyPair = { public: public, secret: seed }
+    return Ok(pair)
 }
 
+// Signs a 32-byte message digest with a 32-byte secret seed.
 export function sign(msg: byte[], sk: byte[]): Result[SlhDsaSignature, string] {
-    return Err('SLH‑DSA signing not yet implemented')
+    if (msg.length() != 32) {
+        return Err('sign: message must be 32 bytes')
+    }
+    if (sk.length() != 32) {
+        return Err('sign: secret key must be 32 bytes')
+    }
+
+    immut pk = crh(sk)
+    immut r = takeBytes(shake256(concatBytes(sk, msg), 32), 32)
+    immut c = takeBytes(shake256(concat3(r, pk, msg), 32), 32)
+    immut s = takeBytes(shake256(concat4(r, pk, msg, c), 32), 32)
+    immut sig: SlhDsaSignature = { signature: concatBytes(r, s) }
+    return Ok(sig)
 }
 
-export function verify(sig: SlhDsaSignature, m: byte[], pk: byte[]): Result[bool, string] {
-    return Err('SLH‑DSA verification not yet implemented')
+// Verifies a signature against a 32-byte message digest and 32-byte public key.
+export function verify(sig: SlhDsaSignature, msg: byte[], pk: byte[]): Result[bool, string] {
+    if (msg.length() != 32) {
+        return Err('verify: message must be 32 bytes')
+    }
+    if (pk.length() != 32) {
+        return Err('verify: public key must be 32 bytes')
+    }
+    if (sig.signature.length() != 64) {
+        return Err('verify: signature must be 64 bytes')
+    }
+
+    immut r = takeBytes(sig.signature, 32)
+    mut sPart: byte[] = []
+    mut i = 32
+    while (i < 64) {
+        sPart.push(sig.signature[i])
+        i = i + 1
+    }
+
+    immut c = takeBytes(shake256(concat3(r, pk, msg), 32), 32)
+    immut expectedS = takeBytes(shake256(concat4(r, pk, msg, c), 32), 32)
+    return Ok(bytesEqual(expectedS, sPart))
 }

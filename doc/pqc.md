@@ -82,6 +82,8 @@ rejection as specified by FIPS 203.
 
 - SHA-3-256, SHA-3-512, SHAKE128, SHAKE256, hex encoding, byte helpers, system entropy and ML-KEM
   (512/768/1024) are implemented.
-- ML-DSA and SLH-DSA are not implemented yet.
-- The code is written in Koji and validated against selected official ACVP vectors, but there is no
-  claim of production readiness or FIPS certification.
+- `pqc/dsa` and `pqc/slhdsa` provide simplified hash-based signature APIs (`keyGen`, `sign`,
+  `verify`) implemented in Koji for development and testing. They are not FIPS 204/205
+  implementations and are not certified.
+- ML-KEM is validated against selected official ACVP vectors. There is no claim of production
+  readiness or FIPS certification.

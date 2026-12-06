@@ -1,78 +1,92 @@
 import { keyGen, sign, verify } from 'pqc/dsa'
-import { encodeHex } from 'pqc/encoding'
 
-test 'dsa_keygen_returns_ok_and_sizes' {
+function fillByte(value: int, count: int): byte[] {
+    mut out: byte[] = []
+    mut i = 0
+    while (i < count) {
+        out.push(byte(value))
+        i = i + 1
+    }
+    return out
+}
+
+test 'dsa_keygen_returns_sizes' {
     match (keyGen()) {
         Ok(pair) => {
-            assert(pair.public.length() == 32, "public key must be 32 bytes")
-            assert(pair.secret.length() == 32, "secret must be 32 bytes")
+            assert(pair.public.length() == 32)
+            assert(pair.secret.length() == 32)
         }
-        Err(e) => assert(e.message == "DSA key generation not yet implemented")
+        Err(e) => panic(e)
     }
 }
 
-test 'dsa_sign_returns_ok_and_sizes' {
+test 'dsa_sign_and_verify_roundtrip' {
+    immut msg = fillByte(0xAA, 32)
     match (keyGen()) {
         Ok(pair) => {
-            match (sign([byte(0xAA)] * 32, pair.secret)) {
+            match (sign(msg, pair.secret)) {
                 Ok(sig) => {
-                    assert(sig.r.length() == 32, "r must be 32 bytes")
-                    assert(sig.s.length() == 64, "s must be 64 bytes")
-                }
-                Err(e) => assert(e.message == "DSA signing not yet implemented")
-            }
-        }
-        Err(e) => assert(e.message == "DSA key generation not yet implemented")
-    }
-}
-
-test 'dsa_verify_returns_ok' {
-    match (keyGen()) {
-        Ok(pair) => {
-            match (sign([byte(0xBB)] * 32, pair.secret)) {
-                Ok(sig) => {
-                    match (verify(sig, [byte(0xBB)] * 32, pair.public)) {
-                        Ok(result) => assert(result == true, "verify should return true for correct signature")
-                        Err(e) => assert(e.message == "DSA verification not yet implemented")
+                    assert(sig.r.length() == 32)
+                    assert(sig.s.length() == 32)
+                    match (verify(sig, msg, pair.public)) {
+                        Ok(valid) => assert(valid == true)
+                        Err(e) => panic(e)
                     }
                 }
-                Err(e) => assert(e.message == "DSA signing not yet implemented")
+                Err(e) => panic(e)
             }
         }
-        Err(e) => assert(e.message == "DSA key generation not yet implemented")
+        Err(e) => panic(e)
     }
 }
 
-test 'dsa_verify_returns_false_on_wrong_message' {
+test 'dsa_verify_rejects_wrong_message' {
+    immut msg = fillByte(0x11, 32)
+    immut wrong = fillByte(0x22, 32)
     match (keyGen()) {
         Ok(pair) => {
-            match (sign([byte(0xCC)] * 32, pair.secret)) {
+            match (sign(msg, pair.secret)) {
                 Ok(sig) => {
-                    match (verify(sig, [byte(0xDD)] * 32, pair.public)) {
-                        Ok(result) => assert(result == false, "verify should return false for different message")
-                        Err(e) => assert(e.message == "DSA verification not yet implemented")
+                    match (verify(sig, wrong, pair.public)) {
+                        Ok(valid) => assert(valid == false)
+                        Err(e) => panic(e)
                     }
                 }
-                Err(e) => assert(e.message == "DSA signing not yet implemented")
+                Err(e) => panic(e)
             }
         }
-        Err(e) => assert(e.message == "DSA key generation not yet implemented")
+        Err(e) => panic(e)
     }
 }
 
-test 'dsa_verify_returns_false_on_wrong_public_key' {
+test 'dsa_verify_rejects_wrong_public_key' {
+    immut msg = fillByte(0x33, 32)
     match (keyGen()) {
         Ok(pair) => {
-            match (sign([byte(0xEE)] * 32, pair.secret)) {
+            match (sign(msg, pair.secret)) {
                 Ok(sig) => {
-                    match (verify(sig, [byte(0xEE)] * 32, [byte(0xFF)] * 32)) {
-                        Ok(result) => assert(result == false, "verify should return false for wrong public key")
-                        Err(e) => assert(e.message == "DSA verification not yet implemented")
+                    immut wrongPk = fillByte(0x44, 32)
+                    match (verify(sig, msg, wrongPk)) {
+                        Ok(valid) => assert(valid == false)
+                        Err(e) => panic(e)
                     }
                 }
-                Err(e) => assert(e.message == "DSA signing not yet implemented")
+                Err(e) => panic(e)
             }
         }
-        Err(e) => assert(e.message == "DSA key generation not yet implemented")
+        Err(e) => panic(e)
+    }
+}
+
+test 'dsa_invalid_input_lengths' {
+    immut short = fillByte(0x55, 16)
+    immut ok32 = fillByte(0x66, 32)
+    match (sign(short, ok32)) {
+        Ok(_) => panic('expected sign to reject short message')
+        Err(e) => assert(e == "sign: message must be 32 bytes")
+    }
+    match (sign(ok32, short)) {
+        Ok(_) => panic('expected sign to reject short key')
+        Err(e) => assert(e == "sign: secret key must be 32 bytes")
     }
 }

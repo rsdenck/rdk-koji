@@ -1,25 +1,91 @@
 import { keyGen, sign, verify } from 'pqc/slhdsa'
-import { encodeHex } from 'pqc/encoding'
 
-test 'slhdsa_keygen_returns_err' {
+function fillByte(value: int, count: int): byte[] {
+    mut out: byte[] = []
+    mut i = 0
+    while (i < count) {
+        out.push(byte(value))
+        i = i + 1
+    }
+    return out
+}
+
+test 'slhdsa_keygen_returns_sizes' {
     match (keyGen()) {
-        Ok(_) => panic('unexpected Ok')
-        Err(e) => assert(e == 'SLH‑DSA key generation not yet implemented')
+        Ok(pair) => {
+            assert(pair.public.length() == 32)
+            assert(pair.secret.length() == 32)
+        }
+        Err(e) => panic(e)
     }
 }
 
-test 'slhdsa_sign_returns_err' {
-    match (sign([byte(0xAA)] * 32, [byte(0xBB)] * 32)) {
-        Ok(_) => panic('unexpected Ok')
-        Err(e) => assert(e == 'SLH‑DSA signing not yet implemented')
+test 'slhdsa_sign_and_verify_roundtrip' {
+    immut msg = fillByte(0xAA, 32)
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign(msg, pair.secret)) {
+                Ok(sig) => {
+                    assert(sig.signature.length() == 64)
+                    match (verify(sig, msg, pair.public)) {
+                        Ok(valid) => assert(valid == true)
+                        Err(e) => panic(e)
+                    }
+                }
+                Err(e) => panic(e)
+            }
+        }
+        Err(e) => panic(e)
     }
 }
 
-test 'slhdsa_verify_returns_err' {
-    match (verify({signature: [byte(0xCC)] * 32},
-                  [byte(0xEE)] * 32,
-                  [byte(0xFF)] * 32)) {
-        Ok(_) => panic('unexpected Ok')
-        Err(e) => assert(e == 'SLH‑DSA verification not yet implemented')
+test 'slhdsa_verify_rejects_wrong_message' {
+    immut msg = fillByte(0x11, 32)
+    immut wrong = fillByte(0x22, 32)
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign(msg, pair.secret)) {
+                Ok(sig) => {
+                    match (verify(sig, wrong, pair.public)) {
+                        Ok(valid) => assert(valid == false)
+                        Err(e) => panic(e)
+                    }
+                }
+                Err(e) => panic(e)
+            }
+        }
+        Err(e) => panic(e)
+    }
+}
+
+test 'slhdsa_verify_rejects_wrong_public_key' {
+    immut msg = fillByte(0x33, 32)
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign(msg, pair.secret)) {
+                Ok(sig) => {
+                    immut wrongPk = fillByte(0x44, 32)
+                    match (verify(sig, msg, wrongPk)) {
+                        Ok(valid) => assert(valid == false)
+                        Err(e) => panic(e)
+                    }
+                }
+                Err(e) => panic(e)
+            }
+        }
+        Err(e) => panic(e)
+    }
+}
+
+test 'slhdsa_invalid_input_lengths' {
+    immut short = fillByte(0x55, 16)
+    immut ok32 = fillByte(0x66, 32)
+    match (sign(short, ok32)) {
+        Ok(_) => panic('expected sign to reject short message')
+        Err(e) => assert(e == "sign: message must be 32 bytes")
+    }
+    match (sign(ok32, short)) {
+        Ok(_) => panic('expected sign to reject short key')
+        Err(e) => assert(e == "sign: secret key must be 32 bytes")
     }
 }
