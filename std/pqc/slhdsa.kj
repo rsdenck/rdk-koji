@@ -1,0 +1,43 @@
+// Sphincs‑lite SLH‑DSA (FIPS‑205 draft) implemented in pure Koji.
+// Uses the same Keccak primitives as the DSA module above.
+//
+// As with DSA, the functions are stubs that return Err; a full
+// implementation would replace the bodies with the actual SPHINCS+ logic.
+
+import { shake256 } from 'pqc/shake'
+import { sha3_256, sha3_512 } from 'pqc/sha3'
+import { encodeHex } from 'pqc/encoding'
+
+// ---------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------
+export type SlhDsaKeyPair = {
+    public: byte[] // public key (hash of the secret)
+    secret: byte[] // secret seed (kept by the signer)
+}
+
+export type SlhDsaSignature = {
+    signature: byte[] // the generated signature
+}
+
+// ---------------------------------------------------------------------
+// Helper – fixed‑length SHAKE256 output
+// ---------------------------------------------------------------------
+function shake256Fixed(input: byte[], outLen: int): byte[] {
+    return shake256(input, outLen)
+}
+
+// ---------------------------------------------------------------------
+// Exported API (stubs)
+// ---------------------------------------------------------------------
+export function keyGen(): Result[SlhDsaKeyPair, string] {
+    return Err('SLH‑DSA key generation not yet implemented')
+}
+
+export function sign(msg: byte[], sk: byte[]): Result[SlhDsaSignature, string] {
+    return Err('SLH‑DSA signing not yet implemented')
+}
+
+export function verify(sig: SlhDsaSignature, m: byte[], pk: byte[]): Result[bool, string] {
+    return Err('SLH‑DSA verification not yet implemented')
+}

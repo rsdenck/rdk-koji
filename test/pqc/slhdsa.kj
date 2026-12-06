@@ -1,0 +1,25 @@
+import { keyGen, sign, verify } from 'pqc/slhdsa'
+import { encodeHex } from 'pqc/encoding'
+
+test 'slhdsa_keygen_returns_err' {
+    match (keyGen()) {
+        Ok(_) => panic('unexpected Ok')
+        Err(e) => assert(e == 'SLH‑DSA key generation not yet implemented')
+    }
+}
+
+test 'slhdsa_sign_returns_err' {
+    match (sign([byte(0xAA)] * 32, [byte(0xBB)] * 32)) {
+        Ok(_) => panic('unexpected Ok')
+        Err(e) => assert(e == 'SLH‑DSA signing not yet implemented')
+    }
+}
+
+test 'slhdsa_verify_returns_err' {
+    match (verify({signature: [byte(0xCC)] * 32},
+                  [byte(0xEE)] * 32,
+                  [byte(0xFF)] * 32)) {
+        Ok(_) => panic('unexpected Ok')
+        Err(e) => assert(e == 'SLH‑DSA verification not yet implemented')
+    }
+}

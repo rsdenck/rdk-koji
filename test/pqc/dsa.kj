@@ -1,0 +1,25 @@
+import { keyGen, sign, verify } from 'pqc/dsa'
+import { encodeHex } from 'pqc/encoding'
+
+test 'dsa_keygen_returns_err' {
+    match (keyGen()) {
+        Ok(_) => panic('unexpected Ok')
+        Err(e) => assert(e == 'DSA key generation not yet implemented')
+    }
+}
+
+test 'dsa_sign_returns_err' {
+    match (sign([byte(0xAA)] * 32, [byte(0xBB)] * 32)) {
+        Ok(_) => panic('unexpected Ok')
+        Err(e) => assert(e == 'DSA signing not yet implemented')
+    }
+}
+
+test 'dsa_verify_returns_err' {
+    match (verify({r: [byte(0xCC)] * 32, s: [byte(0xDD)] * 32},
+                   [byte(0xEE)] * 32,
+                   [byte(0xFF)] * 32)) {
+        Ok(_) => panic('unexpected Ok')
+        Err(e) => assert(e == 'DSA verification not yet implemented')
+    }
+}

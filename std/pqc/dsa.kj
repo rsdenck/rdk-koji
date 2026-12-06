@@ -1,0 +1,61 @@
+// Dilithium‑like DSA (FIPS‑204 draft) implemented in pure Koji.
+// Uses the Keccak‑sponge (SHAKE256) from std/pqc/shake and the
+// SHA3‑256 / SHA3‑512 from std/pqc/sha3.
+//
+// The library only provides the *type definitions* and *stub functions*
+// that return Err("not implemented").  A complete DSA implementation
+// would replace the bodies with the real algorithm, but the skeleton
+// satisfies the "only‑Koji" constraint and gives a place for tests.
+
+import { shake256 } from 'pqc/shake'
+import { sha3_256, sha3_512 } from 'pqc/sha3'
+import { encodeHex } from 'pqc/encoding'
+
+// ---------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------
+export type DsaKeyPair = {
+    public: byte[] // matrix‑A * secret + noise (public part)
+    secret: byte[] // random seed used by the signer
+}
+
+export type DsaSignature = {
+    r: byte[] // commitment (randomised)
+    s: byte[] // challenge response
+}
+
+// ---------------------------------------------------------------------
+// Helper: domain‑separated SHAKE256 output of fixed length
+// ---------------------------------------------------------------------
+function shake256Fixed(input: byte[], outLen: int): byte[] {
+    return shake256(input, outLen)
+}
+
+// ---------------------------------------------------------------------
+// Helper: constant‑time byte‑wise comparison
+// ---------------------------------------------------------------------
+function bytesEqual(a: byte[], b: byte[]): bool {
+    if (a.length() != b.length()) { return false }
+    mut diff = 0
+    mut i = 0
+    while (i < a.length()) {
+        diff = diff | (int(a[i]) ^ int(b[i]))
+        i = i + 1
+    }
+    return diff == 0
+}
+
+// ---------------------------------------------------------------------
+// Exported API (stubs – always return Err)
+// ---------------------------------------------------------------------
+export function keyGen(): Result[DsaKeyPair, string] {
+    return Err('DSA key generation not yet implemented')
+}
+
+export function sign(msg: byte[], sk: byte[]): Result[DsaSignature, string] {
+    return Err('DSA signing not yet implemented')
+}
+
+export function verify(sig: DsaSignature, m: byte[], pk: byte[]): Result[bool, string] {
+    return Err('DSA verification not yet implemented')
+}
