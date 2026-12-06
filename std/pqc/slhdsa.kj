@@ -422,3 +422,124 @@ export function wotsPkFromSig(sig: byte[], msg: byte[], pkSeed: byte[], mut adrs
     adrsSetKeyPair(mut pkAdrs, adrs.words[5])
     return shakeTlen(pkSeed, pkAdrs, pkConcat, n)
 }
+
+// ---------------------------------------------------------------------
+// FORS (FIPS 205 Section 8) building blocks
+// ADRS types: WOTS_HASH=0,WOTS_PK=1,TREE=2,FORS_TREE=3,FORS_ROOTS=4,WOTS_PRF=5,FORS_PRF=6
+// ---------------------------------------------------------------------
+export function base2b(msg: byte[], b: int, outLen: int): int[] {
+    mut out: int[] = []
+    mut bits = 0
+    mut total = 0
+    mut i = 0
+    while (out.length() < outLen) {
+        while (bits < b) {
+            if (i < msg.length()) {
+                total = (total << 8) + int(msg[i])
+                i = i + 1
+            } else {
+                total = total << 8
+            }
+            bits = bits + 8
+        }
+        bits = bits - b
+        out.push((total >> bits) & ((1 << b) - 1))
+        total = total & ((1 << bits) - 1)
+    }
+    return out
+}
+
+export function forsSkGen(skSeed: byte[], pkSeed: byte[], mut adrs: Adrs, idx: int, n: int): byte[] {
+    mut skAdrs = adrs
+    adrsSetType(mut skAdrs, 6) // FORS_PRF
+    adrsSetKeyPair(mut skAdrs, adrs.words[5])
+    adrsSetTreeIndex(mut skAdrs, idx)
+    adrsSetTreeHeight(mut skAdrs, 0)
+    return shakePrf(pkSeed, skSeed, skAdrs, n)
+}
+
+export function forsNode(skSeed: byte[], i: int, z: int, pkSeed: byte[], mut adrs: Adrs, n: int): byte[] {
+    if (z == 0) {
+        immut sk = forsSkGen(skSeed, pkSeed, mut adrs, i, n)
+        mut treeAdrs = adrs
+        adrsSetType(mut treeAdrs, 3) // FORS_TREE
+        adrsSetTreeHeight(mut treeAdrs, 0)
+        adrsSetTreeIndex(mut treeAdrs, i)
+        return shakeF(pkSeed, treeAdrs, sk, n)
+    }
+    immut lnode = forsNode(skSeed, 2 * i, z - 1, pkSeed, mut adrs, n)
+    immut rnode = forsNode(skSeed, 2 * i + 1, z - 1, pkSeed, mut adrs, n)
+    mut treeAdrs = adrs
+    adrsSetType(mut treeAdrs, 3) // FORS_TREE
+    adrsSetTreeHeight(mut treeAdrs, z)
+    adrsSetTreeIndex(mut treeAdrs, i)
+    return shakeH(pkSeed, treeAdrs, concatBytes(lnode, rnode), n)
+}
+
+export function forsSign(msgIndices: int[], skSeed: byte[], pkSeed: byte[], mut adrs: Adrs, a: int, k: int, n: int): byte[] {
+    mut sig: byte[] = []
+    mut i = 0
+    while (i < k) {
+        immut idx = msgIndices[i]
+        // private key value
+        immut sk = forsSkGen(skSeed, pkSeed, mut adrs, i * (1 << a) + idx, n)
+        mut j = 0
+        while (j < sk.length()) { sig.push(sk[j]); j = j + 1 }
+        // auth path
+        mut z = 0
+        while (z < a) {
+            immut treeIndex = (idx >> z) ^ 1
+            immut node = forsNode(skSeed, i * (1 << (a - z)) + treeIndex, z, pkSeed, mut adrs, n)
+            mut m = 0
+            while (m < node.length()) { sig.push(node[m]); m = m + 1 }
+            z = z + 1
+        }
+        i = i + 1
+    }
+    return sig
+}
+
+export function forsPkFromSig(sig: byte[], msgIndices: int[], pkSeed: byte[], mut adrs: Adrs, a: int, k: int, n: int): byte[] {
+    mut roots: byte[] = []
+    mut sigOffset = 0
+    mut i = 0
+    while (i < k) {
+        immut idx = msgIndices[i]
+        // leaf
+        mut sk: byte[] = []
+        mut j = 0
+        while (j < n) { sk.push(sig[sigOffset]); sigOffset = sigOffset + 1; j = j + 1 }
+        mut treeAdrs = adrs
+        adrsSetType(mut treeAdrs, 3)
+        adrsSetTreeHeight(mut treeAdrs, 0)
+        adrsSetTreeIndex(mut treeAdrs, i * (1 << a) + idx)
+        mut node = shakeF(pkSeed, treeAdrs, sk, n)
+        mut treeIdx = i * (1 << a) + idx
+        mut z = 0
+        while (z < a) {
+            mut auth: byte[] = []
+            mut m = 0
+            while (m < n) { auth.push(sig[sigOffset]); sigOffset = sigOffset + 1; m = m + 1 }
+            mut pairAdrs = adrs
+            adrsSetType(mut pairAdrs, 3)
+            adrsSetTreeHeight(mut pairAdrs, z + 1)
+            if ((treeIdx % 2) == 0) {
+                treeIdx = treeIdx / 2
+                adrsSetTreeIndex(mut pairAdrs, treeIdx)
+                node = shakeH(pkSeed, pairAdrs, concatBytes(node, auth), n)
+            } else {
+                treeIdx = (treeIdx - 1) / 2
+                adrsSetTreeIndex(mut pairAdrs, treeIdx)
+                node = shakeH(pkSeed, pairAdrs, concatBytes(auth, node), n)
+            }
+            z = z + 1
+        }
+        mut r = 0
+        while (r < node.length()) { roots.push(node[r]); r = r + 1 }
+        i = i + 1
+    }
+    mut forsPkAdrs = adrs
+    adrsSetType(mut forsPkAdrs, 4) // FORS_ROOTS
+    adrsSetKeyPair(mut forsPkAdrs, adrs.words[5])
+    return shakeTlen(pkSeed, forsPkAdrs, roots, n)
+}
