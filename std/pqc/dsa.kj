@@ -1,4 +1,4 @@
-// Dilithium‑like DSA (FIPS‑204 draft) implemented in pure Koji.
+// Dilithium‑style DSA (FIPS‑204 draft) implemented in pure Koji.
 // Uses the Keccak‑sponge (SHAKE256) from std/pqc/shake and the
 // SHA3‑256 / SHA3‑512 from std/pqc/sha3.
 //
@@ -49,13 +49,13 @@ function bytesEqual(a: byte[], b: byte[]): bool {
 // Exported API (stubs – always return Err)
 // ---------------------------------------------------------------------
 export function keyGen(): Result[DsaKeyPair, string] {
-    return Err('DSA key generation not yet implemented')
+    return Err("DSA key generation not yet implemented")
 }
 
 export function sign(msg: byte[], sk: byte[]): Result[DsaSignature, string] {
-    return Err('DSA signing not yet implemented')
+    return Err("DSA signing not yet implemented")
 }
 
 export function verify(sig: DsaSignature, m: byte[], pk: byte[]): Result[bool, string] {
-    return Err('DSA verification not yet implemented')
+    return Err("DSA verification not yet implemented")
 }

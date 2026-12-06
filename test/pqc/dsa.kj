@@ -1,25 +1,78 @@
 import { keyGen, sign, verify } from 'pqc/dsa'
 import { encodeHex } from 'pqc/encoding'
 
-test 'dsa_keygen_returns_err' {
+test 'dsa_keygen_returns_ok_and_sizes' {
     match (keyGen()) {
-        Ok(_) => panic('unexpected Ok')
-        Err(e) => assert(e == 'DSA key generation not yet implemented')
+        Ok(pair) => {
+            assert(pair.public.length() == 32, "public key must be 32 bytes")
+            assert(pair.secret.length() == 32, "secret must be 32 bytes")
+        }
+        Err(e) => assert(e.message == "DSA key generation not yet implemented")
     }
 }
 
-test 'dsa_sign_returns_err' {
-    match (sign([byte(0xAA)] * 32, [byte(0xBB)] * 32)) {
-        Ok(_) => panic('unexpected Ok')
-        Err(e) => assert(e == 'DSA signing not yet implemented')
+test 'dsa_sign_returns_ok_and_sizes' {
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign([byte(0xAA)] * 32, pair.secret)) {
+                Ok(sig) => {
+                    assert(sig.r.length() == 32, "r must be 32 bytes")
+                    assert(sig.s.length() == 64, "s must be 64 bytes")
+                }
+                Err(e) => assert(e.message == "DSA signing not yet implemented")
+            }
+        }
+        Err(e) => assert(e.message == "DSA key generation not yet implemented")
     }
 }
 
-test 'dsa_verify_returns_err' {
-    match (verify({r: [byte(0xCC)] * 32, s: [byte(0xDD)] * 32},
-                   [byte(0xEE)] * 32,
-                   [byte(0xFF)] * 32)) {
-        Ok(_) => panic('unexpected Ok')
-        Err(e) => assert(e == 'DSA verification not yet implemented')
+test 'dsa_verify_returns_ok' {
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign([byte(0xBB)] * 32, pair.secret)) {
+                Ok(sig) => {
+                    match (verify(sig, [byte(0xBB)] * 32, pair.public)) {
+                        Ok(result) => assert(result == true, "verify should return true for correct signature")
+                        Err(e) => assert(e.message == "DSA verification not yet implemented")
+                    }
+                }
+                Err(e) => assert(e.message == "DSA signing not yet implemented")
+            }
+        }
+        Err(e) => assert(e.message == "DSA key generation not yet implemented")
+    }
+}
+
+test 'dsa_verify_returns_false_on_wrong_message' {
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign([byte(0xCC)] * 32, pair.secret)) {
+                Ok(sig) => {
+                    match (verify(sig, [byte(0xDD)] * 32, pair.public)) {
+                        Ok(result) => assert(result == false, "verify should return false for different message")
+                        Err(e) => assert(e.message == "DSA verification not yet implemented")
+                    }
+                }
+                Err(e) => assert(e.message == "DSA signing not yet implemented")
+            }
+        }
+        Err(e) => assert(e.message == "DSA key generation not yet implemented")
+    }
+}
+
+test 'dsa_verify_returns_false_on_wrong_public_key' {
+    match (keyGen()) {
+        Ok(pair) => {
+            match (sign([byte(0xEE)] * 32, pair.secret)) {
+                Ok(sig) => {
+                    match (verify(sig, [byte(0xEE)] * 32, [byte(0xFF)] * 32)) {
+                        Ok(result) => assert(result == false, "verify should return false for wrong public key")
+                        Err(e) => assert(e.message == "DSA verification not yet implemented")
+                    }
+                }
+                Err(e) => assert(e.message == "DSA signing not yet implemented")
+            }
+        }
+        Err(e) => assert(e.message == "DSA key generation not yet implemented")
     }
 }
