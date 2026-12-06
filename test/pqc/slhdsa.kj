@@ -1,4 +1,4 @@
-import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes } from 'pqc/slhdsa'
+import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes, wotsLen1, wotsLen2, wotsLen, wotsMsgToIndices } from 'pqc/slhdsa'
 
 function fillByte(value: int, count: int): byte[] {
     mut out: byte[] = []
@@ -73,6 +73,16 @@ test 'slhdsa_sign_and_verify_roundtrip' {
         }
         Err(e) => panic(e)
     }
+}
+
+test 'slhdsa_wots_helpers' {
+    immut p = slhShake128s()
+    assert(wotsLen1(p) == 32)
+    assert(wotsLen2(p) == 3)
+    assert(wotsLen(p) == 35)
+    immut msg = fillByte(0xAB, 16)
+    immut idx = wotsMsgToIndices(msg, p)
+    assert(idx.length() == 35)
 }
 
 test 'slhdsa_verify_rejects_wrong_message' {
