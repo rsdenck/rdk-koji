@@ -1,19 +1,125 @@
-// SLH-DSA (simplified, non-certified) implemented in pure Koji.
-// Uses SHA3-512 and SHAKE256 from std/pqc. This is a deterministic hash-based
-// signature construction for development and testing; it is not a FIPS 205
-// SLH-DSA implementation and has not been independently reviewed.
+// SLH-DSA (FIPS 205) building blocks implemented in pure Koji.
+// This module currently provides parameter sets, ADRS helpers, and a simplified
+// hash-based signature API for development. Full WOTS+/FORS/hypertree signing
+// is in progress; this code is not FIPS 205 certified.
 
 import { shake256 } from 'pqc/shake'
 import { sha3_512 } from 'pqc/sha3'
 import { randomBytes } from 'pqc/entropy'
 
+export type Params = {
+    name: string
+    n: int
+    h: int
+    d: int
+    hp: int
+    a: int
+    k: int
+    m: int
+}
+
+export function slhShake128s(): Params {
+    immut p: Params = { name: 'SLH-DSA-SHAKE-128s', n: 16, h: 63, d: 7, hp: 9, a: 12, k: 14, m: 30 }
+    return p
+}
+
+export function slhShake128f(): Params {
+    immut p: Params = { name: 'SLH-DSA-SHAKE-128f', n: 16, h: 66, d: 22, hp: 3, a: 6, k: 33, m: 34 }
+    return p
+}
+
+export function slhShake192s(): Params {
+    immut p: Params = { name: 'SLH-DSA-SHAKE-192s', n: 24, h: 63, d: 7, hp: 9, a: 14, k: 17, m: 39 }
+    return p
+}
+
+export function slhShake256s(): Params {
+    immut p: Params = { name: 'SLH-DSA-SHAKE-256s', n: 32, h: 64, d: 8, hp: 8, a: 14, k: 22, m: 47 }
+    return p
+}
+
+export type Adrs = {
+    // 8 32-bit words: layer(0), tree(1-3), type(4), keyPair(5), chain/treeHeight(6), hash/treeIndex(7)
+    words: int[]
+}
+
+export function adrsNew(): Adrs {
+    mut words: int[] = []
+    mut i = 0
+    while (i < 8) {
+        words.push(0)
+        i = i + 1
+    }
+    immut a: Adrs = { words: words }
+    return a
+}
+
+export function adrsSetLayer(mut a: Adrs, value: int) {
+    a.words[0] = value
+}
+
+export function adrsSetTree(mut a: Adrs, value: int) {
+    // tree address is 3 words (96 bits) in FIPS 205; we store low 32 bits in word 3 for now.
+    a.words[1] = 0
+    a.words[2] = 0
+    a.words[3] = value
+}
+
+export function adrsSetType(mut a: Adrs, value: int) {
+    a.words[4] = value
+    // setTypeAndClear also clears lower words.
+    a.words[5] = 0
+    a.words[6] = 0
+    a.words[7] = 0
+}
+
+export function adrsSetKeyPair(mut a: Adrs, value: int) {
+    a.words[5] = value
+}
+
+export function adrsSetChain(mut a: Adrs, value: int) {
+    a.words[6] = value
+}
+
+export function adrsSetHash(mut a: Adrs, value: int) {
+    a.words[7] = value
+}
+
+export function adrsSetTreeHeight(mut a: Adrs, value: int) {
+    a.words[6] = value
+}
+
+export function adrsSetTreeIndex(mut a: Adrs, value: int) {
+    a.words[7] = value
+}
+
+function u32ToBytes(value: int): byte[] {
+    mut out: byte[] = []
+    out.push(byte((value >> 24) & 255))
+    out.push(byte((value >> 16) & 255))
+    out.push(byte((value >> 8) & 255))
+    out.push(byte(value & 255))
+    return out
+}
+
+export function adrsToBytes(a: Adrs): byte[] {
+    mut out: byte[] = []
+    mut i = 0
+    while (i < 8) {
+        immut b = u32ToBytes(a.words[i])
+        for v in b { out.push(v) }
+        i = i + 1
+    }
+    return out
+}
+
 export type SlhDsaKeyPair = {
-    public: byte[] // 32-byte public key
-    secret: byte[] // 32-byte secret seed
+    public: byte[] // pk.seed || pk.root (2*n)
+    secret: byte[] // sk.seed || sk.prf || pk.seed || pk.root (4*n)
 }
 
 export type SlhDsaSignature = {
-    signature: byte[] // 64-byte signature (r || s)
+    signature: byte[] // simplified 64-byte signature (r || s) for current API
 }
 
 function bytesEqual(a: byte[], b: byte[]): bool {
@@ -67,7 +173,7 @@ function crh(input: byte[]): byte[] {
     return takeBytes(sha3_512(input), 32)
 }
 
-// Generates an SLH-DSA key pair from system entropy.
+// Generates an SLH-DSA key pair from system entropy (simplified API).
 export function keyGen(): Result[SlhDsaKeyPair, string] {
     immut seedResult = randomBytes(32)
     immut seed = match (seedResult) {
@@ -82,7 +188,7 @@ export function keyGen(): Result[SlhDsaKeyPair, string] {
     return Ok(pair)
 }
 
-// Signs a 32-byte message digest with a 32-byte secret seed.
+// Signs a 32-byte message digest with a 32-byte secret seed (simplified API).
 export function sign(msg: byte[], sk: byte[]): Result[SlhDsaSignature, string] {
     if (msg.length() != 32) {
         return Err('sign: message must be 32 bytes')
@@ -99,7 +205,7 @@ export function sign(msg: byte[], sk: byte[]): Result[SlhDsaSignature, string] {
     return Ok(sig)
 }
 
-// Verifies a signature against a 32-byte message digest and 32-byte public key.
+// Verifies a signature against a 32-byte message digest and 32-byte public key (simplified API).
 export function verify(sig: SlhDsaSignature, msg: byte[], pk: byte[]): Result[bool, string] {
     if (msg.length() != 32) {
         return Err('verify: message must be 32 bytes')

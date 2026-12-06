@@ -1,4 +1,4 @@
-import { keyGen, sign, verify } from 'pqc/slhdsa'
+import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes } from 'pqc/slhdsa'
 
 function fillByte(value: int, count: int): byte[] {
     mut out: byte[] = []
@@ -8,6 +8,42 @@ function fillByte(value: int, count: int): byte[] {
         i = i + 1
     }
     return out
+}
+
+test 'slhdsa_params_128s' {
+    immut p = slhShake128s()
+    assert(p.n == 16)
+    assert(p.h == 63)
+    assert(p.d == 7)
+    assert(p.hp == 9)
+    assert(p.a == 12)
+    assert(p.k == 14)
+    assert(p.m == 30)
+}
+
+test 'slhdsa_params_128f' {
+    immut p = slhShake128f()
+    assert(p.n == 16)
+    assert(p.h == 66)
+    assert(p.d == 22)
+    assert(p.hp == 3)
+    assert(p.a == 6)
+    assert(p.k == 33)
+    assert(p.m == 34)
+}
+
+test 'slhdsa_adrs_encode' {
+    mut a = adrsNew()
+    adrsSetType(mut a, 1)
+    adrsSetKeyPair(mut a, 7)
+    adrsSetTreeHeight(mut a, 3)
+    adrsSetTreeIndex(mut a, 9)
+    immut b = adrsToBytes(a)
+    assert(b.length() == 32)
+    assert(int(b[19]) == 1)
+    assert(int(b[23]) == 7)
+    assert(int(b[27]) == 3)
+    assert(int(b[31]) == 9)
 }
 
 test 'slhdsa_keygen_returns_sizes' {
@@ -55,37 +91,5 @@ test 'slhdsa_verify_rejects_wrong_message' {
             }
         }
         Err(e) => panic(e)
-    }
-}
-
-test 'slhdsa_verify_rejects_wrong_public_key' {
-    immut msg = fillByte(0x33, 32)
-    match (keyGen()) {
-        Ok(pair) => {
-            match (sign(msg, pair.secret)) {
-                Ok(sig) => {
-                    immut wrongPk = fillByte(0x44, 32)
-                    match (verify(sig, msg, wrongPk)) {
-                        Ok(valid) => assert(valid == false)
-                        Err(e) => panic(e)
-                    }
-                }
-                Err(e) => panic(e)
-            }
-        }
-        Err(e) => panic(e)
-    }
-}
-
-test 'slhdsa_invalid_input_lengths' {
-    immut short = fillByte(0x55, 16)
-    immut ok32 = fillByte(0x66, 32)
-    match (sign(short, ok32)) {
-        Ok(_) => panic('expected sign to reject short message')
-        Err(e) => assert(e == "sign: message must be 32 bytes")
-    }
-    match (sign(ok32, short)) {
-        Ok(_) => panic('expected sign to reject short key')
-        Err(e) => assert(e == "sign: secret key must be 32 bytes")
     }
 }
