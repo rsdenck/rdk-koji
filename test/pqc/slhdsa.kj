@@ -1,4 +1,4 @@
-import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes, wotsLen1, wotsLen2, wotsLen, wotsMsgToIndices } from 'pqc/slhdsa'
+import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes, wotsLen1, wotsLen2, wotsLen, wotsMsgToIndices, wotsPkGen, wotsSign, wotsPkFromSig } from 'pqc/slhdsa'
 
 function fillByte(value: int, count: int): byte[] {
     mut out: byte[] = []
@@ -83,6 +83,26 @@ test 'slhdsa_wots_helpers' {
     immut msg = fillByte(0xAB, 16)
     immut idx = wotsMsgToIndices(msg, p)
     assert(idx.length() == 35)
+}
+
+test 'slhdsa_wots_sign_pk_roundtrip' {
+    immut p = slhShake128s()
+    immut pkSeed = fillByte(0x11, p.n)
+    immut skSeed = fillByte(0x22, p.n)
+    immut msg = fillByte(0x33, p.n)
+    mut adrs = adrsNew()
+    immut pk = wotsPkGen(skSeed, pkSeed, mut adrs, p)
+    mut adrs2 = adrsNew()
+    immut sig = wotsSign(msg, skSeed, pkSeed, mut adrs2, p)
+    mut adrs3 = adrsNew()
+    immut pk2 = wotsPkFromSig(sig, msg, pkSeed, mut adrs3, p)
+    mut same = true
+    mut i = 0
+    while (i < pk.length()) {
+        if (int(pk[i]) != int(pk2[i])) { same = false }
+        i = i + 1
+    }
+    assert(same == true)
 }
 
 test 'slhdsa_verify_rejects_wrong_message' {

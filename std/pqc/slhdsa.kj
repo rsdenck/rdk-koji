@@ -392,3 +392,33 @@ export function wotsSign(msg: byte[], skSeed: byte[], pkSeed: byte[], mut adrs: 
     }
     return sig
 }
+
+export function wotsPkFromSig(sig: byte[], msg: byte[], pkSeed: byte[], mut adrs: Adrs, p: Params): byte[] {
+    immut n = p.n
+    immut indices = wotsMsgToIndices(msg, p)
+    mut pkConcat: byte[] = []
+    mut i = 0
+    while (i < indices.length()) {
+        mut part: byte[] = []
+        mut j = 0
+        while (j < n) {
+            part.push(sig[i * n + j])
+            j = j + 1
+        }
+        mut chainAdrs = adrs
+        adrsSetType(mut chainAdrs, 0)
+        adrsSetKeyPair(mut chainAdrs, adrs.words[5])
+        adrsSetChain(mut chainAdrs, i)
+        immut pk = wotsChain(part, indices[i], 15 - indices[i], pkSeed, mut chainAdrs, n)
+        mut k = 0
+        while (k < pk.length()) {
+            pkConcat.push(pk[k])
+            k = k + 1
+        }
+        i = i + 1
+    }
+    mut pkAdrs = adrs
+    adrsSetType(mut pkAdrs, 1)
+    adrsSetKeyPair(mut pkAdrs, adrs.words[5])
+    return shakeTlen(pkSeed, pkAdrs, pkConcat, n)
+}
