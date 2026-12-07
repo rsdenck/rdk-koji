@@ -696,3 +696,170 @@ export function htVerify(msg: byte[], sigHt: byte[], pkSeed: byte[], idxTree: in
     }
     return bytesEqual(node, pkRoot)
 }
+
+function bitsToInt(bytes: byte[], startBit: int, bitLen: int): int {
+    mut out = 0
+    mut i = 0
+    while (i < bitLen) {
+        immut bitIndex = startBit + i
+        immut byteIndex = bitIndex / 8
+        immut bitInByte = 7 - (bitIndex % 8)
+        mut bit = 0
+        if (byteIndex < bytes.length()) {
+            bit = (int(bytes[byteIndex]) >> bitInByte) & 1
+        }
+        out = (out << 1) | bit
+        i = i + 1
+    }
+    return out
+}
+
+export function slhKeyGenSeed(skSeed: byte[], skPrf: byte[], pkSeed: byte[], p: Params): SlhDsaKeyPair {
+    mut adrs = adrsNew()
+    adrsSetLayer(mut adrs, p.d - 1)
+    adrsSetTreeAddress(mut adrs, 0)
+    immut pkRoot = xmssNode(skSeed, 0, p.hp, pkSeed, adrs, p)
+    immut pk = concatBytes(pkSeed, pkRoot)
+    immut sk = concat4(skSeed, skPrf, pkSeed, pkRoot)
+    immut pair: SlhDsaKeyPair = { public: pk, secret: sk }
+    return pair
+}
+
+export function slhKeyGen(p: Params): Result[SlhDsaKeyPair, string] {
+    immut skSeedR = randomBytes(p.n)
+    immut skSeed = match (skSeedR) {
+        Ok(v) => v
+        Err(_) => return Err('SLH-DSA key generation failed: system random source unavailable')
+    }
+    immut skPrfR = randomBytes(p.n)
+    immut skPrf = match (skPrfR) {
+        Ok(v) => v
+        Err(_) => return Err('SLH-DSA key generation failed: system random source unavailable')
+    }
+    immut pkSeedR = randomBytes(p.n)
+    immut pkSeed = match (pkSeedR) {
+        Ok(v) => v
+        Err(_) => return Err('SLH-DSA key generation failed: system random source unavailable')
+    }
+    if (skSeed.length() != p.n or skPrf.length() != p.n or pkSeed.length() != p.n) {
+        return Err('SLH-DSA key generation failed: invalid random length')
+    }
+    return Ok(slhKeyGenSeed(skSeed, skPrf, pkSeed, p))
+}
+
+function splitDigest(digest: byte[], p: Params): int[] {
+    // returns [mdBytesAsIntCountNotUsed] not practical; instead return indices via base2b and tree/leaf separately
+    mut out: int[] = []
+    out.push(0)
+    return out
+}
+
+export function slhSign(msg: byte[], sk: byte[], p: Params): Result[byte[], string] {
+    immut n = p.n
+    if (sk.length() != 4 * n) {
+        return Err('sign: invalid secret key length')
+    }
+    immut skSeed = takeBytes(sk, n)
+    mut skPrf: byte[] = []
+    mut i = 0
+    while (i < n) { skPrf.push(sk[n + i]); i = i + 1 }
+    mut pkSeed: byte[] = []
+    i = 0
+    while (i < n) { pkSeed.push(sk[2 * n + i]); i = i + 1 }
+    mut pkRoot: byte[] = []
+    i = 0
+    while (i < n) { pkRoot.push(sk[3 * n + i]); i = i + 1 }
+
+    immut optRandR = randomBytes(n)
+    immut optRand = match (optRandR) {
+        Ok(v) => v
+        Err(_) => return Err('sign: system random source unavailable')
+    }
+
+    immut r = shakePrfMsg(skPrf, optRand, msg, n)
+    immut digest = shakeHmsg(r, pkSeed, pkRoot, msg, p.m)
+    immut mdLen = (p.k * p.a + 7) / 8
+    mut md: byte[] = []
+    i = 0
+    while (i < mdLen and i < digest.length()) { md.push(digest[i]); i = i + 1 }
+    immut treeBits = p.h - p.hp
+    immut leafBits = p.hp
+    immut idxTree = bitsToInt(digest, mdLen * 8, treeBits)
+    immut idxLeaf = bitsToInt(digest, mdLen * 8 + treeBits, leafBits)
+
+    mut sig: byte[] = []
+    // R
+    i = 0
+    while (i < r.length()) { sig.push(r[i]); i = i + 1 }
+
+    // FORS
+    immut mdIndices = base2b(md, p.a, p.k)
+    mut forsAdrs = adrsNew()
+    adrsSetLayer(mut forsAdrs, 0)
+    adrsSetTreeAddress(mut forsAdrs, idxTree)
+    adrsSetKeyPair(mut forsAdrs, idxLeaf)
+    adrsSetType(mut forsAdrs, 3)
+    immut forsSig = forsSign(mdIndices, skSeed, pkSeed, mut forsAdrs, p.a, p.k, n)
+    i = 0
+    while (i < forsSig.length()) { sig.push(forsSig[i]); i = i + 1 }
+
+    mut forsPkAdrs = adrsNew()
+    adrsSetLayer(mut forsPkAdrs, 0)
+    adrsSetTreeAddress(mut forsPkAdrs, idxTree)
+    adrsSetKeyPair(mut forsPkAdrs, idxLeaf)
+    immut forsPk = forsPkFromSig(forsSig, mdIndices, pkSeed, mut forsPkAdrs, p.a, p.k, n)
+
+    // HT
+    immut htSig = htSign(forsPk, skSeed, pkSeed, idxTree, idxLeaf, p)
+    i = 0
+    while (i < htSig.length()) { sig.push(htSig[i]); i = i + 1 }
+    return Ok(sig)
+}
+
+export function slhVerify(msg: byte[], sig: byte[], pk: byte[], p: Params): Result[bool, string] {
+    immut n = p.n
+    if (pk.length() != 2 * n) { return Err('verify: invalid public key length') }
+    immut sigLen = (1 + p.k * (1 + p.a) + p.h + p.d * wotsLen(p)) * n
+    if (sig.length() != sigLen) { return Err('verify: invalid signature length') }
+
+    mut pkSeed: byte[] = []
+    mut i = 0
+    while (i < n) { pkSeed.push(pk[i]); i = i + 1 }
+    mut pkRoot: byte[] = []
+    i = 0
+    while (i < n) { pkRoot.push(pk[n + i]); i = i + 1 }
+
+    mut r: byte[] = []
+    i = 0
+    while (i < n) { r.push(sig[i]); i = i + 1 }
+
+    immut digest = shakeHmsg(r, pkSeed, pkRoot, msg, p.m)
+    immut mdLen = (p.k * p.a + 7) / 8
+    mut md: byte[] = []
+    i = 0
+    while (i < mdLen and i < digest.length()) { md.push(digest[i]); i = i + 1 }
+    immut treeBits = p.h - p.hp
+    immut leafBits = p.hp
+    immut idxTree = bitsToInt(digest, mdLen * 8, treeBits)
+    immut idxLeaf = bitsToInt(digest, mdLen * 8 + leafBits, leafBits)
+
+    immut mdIndices = base2b(md, p.a, p.k)
+    immut forsSigLen = p.k * (1 + p.a) * n
+    mut forsSig: byte[] = []
+    i = 0
+    while (i < forsSigLen) { forsSig.push(sig[n + i]); i = i + 1 }
+
+    mut forsAdrs = adrsNew()
+    adrsSetLayer(mut forsAdrs, 0)
+    adrsSetTreeAddress(mut forsAdrs, idxTree)
+    adrsSetKeyPair(mut forsAdrs, idxLeaf)
+    immut forsPk = forsPkFromSig(forsSig, mdIndices, pkSeed, mut forsAdrs, p.a, p.k, n)
+
+    immut htSigLen = (p.h + p.d * wotsLen(p)) * n
+    mut htSig: byte[] = []
+    i = 0
+    while (i < htSigLen) { htSig.push(sig[n + forsSigLen + i]); i = i + 1 }
+
+    immut ok = htVerify(forsPk, htSig, pkSeed, idxTree, idxLeaf, pkRoot, p)
+    return Ok(ok)
+}
