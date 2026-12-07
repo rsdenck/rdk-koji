@@ -543,3 +543,93 @@ export function forsPkFromSig(sig: byte[], msgIndices: int[], pkSeed: byte[], mu
     adrsSetKeyPair(mut forsPkAdrs, adrs.words[5])
     return shakeTlen(pkSeed, forsPkAdrs, roots, n)
 }
+
+// ---------------------------------------------------------------------
+// XMSS (FIPS 205 Section 6)
+// ---------------------------------------------------------------------
+export function adrsCopy(a: Adrs): Adrs {
+    mut words: int[] = []
+    mut i = 0
+    while (i < a.words.length()) {
+        words.push(a.words[i])
+        i = i + 1
+    }
+    immut out: Adrs = { words: words }
+    return out
+}
+
+export function xmssNode(skSeed: byte[], i: int, z: int, pkSeed: byte[], adrs: Adrs, p: Params): byte[] {
+    if (z == 0) {
+        mut wAdrs = adrsCopy(adrs)
+        adrsSetType(mut wAdrs, 0)
+        adrsSetKeyPair(mut wAdrs, i)
+        return wotsPkGen(skSeed, pkSeed, mut wAdrs, p)
+    }
+    immut lnode = xmssNode(skSeed, 2 * i, z - 1, pkSeed, adrs, p)
+    immut rnode = xmssNode(skSeed, 2 * i + 1, z - 1, pkSeed, adrs, p)
+    mut treeAdrs = adrsCopy(adrs)
+    adrsSetType(mut treeAdrs, 2) // TREE
+    adrsSetTreeHeight(mut treeAdrs, z)
+    adrsSetTreeIndex(mut treeAdrs, i)
+    return shakeH(pkSeed, treeAdrs, concatBytes(lnode, rnode), p.n)
+}
+
+export function xmssSign(msg: byte[], skSeed: byte[], idx: int, pkSeed: byte[], adrs: Adrs, p: Params): byte[] {
+    mut auth: byte[] = []
+    mut j = 0
+    while (j < p.hp) {
+        immut k = (idx >> j) ^ 1
+        immut node = xmssNode(skSeed, k, j, pkSeed, adrs, p)
+        mut m = 0
+        while (m < node.length()) {
+            auth.push(node[m])
+            m = m + 1
+        }
+        j = j + 1
+    }
+    mut wAdrs = adrsCopy(adrs)
+    adrsSetType(mut wAdrs, 0)
+    adrsSetKeyPair(mut wAdrs, idx)
+    immut sigWots = wotsSign(msg, skSeed, pkSeed, mut wAdrs, p)
+    return concatBytes(sigWots, auth)
+}
+
+export function xmssPkFromSig(idx: int, sigXmss: byte[], msg: byte[], pkSeed: byte[], adrs: Adrs, p: Params): byte[] {
+    immut n = p.n
+    immut len = wotsLen(p)
+    immut wotsSigLen = len * n
+    mut sigWots: byte[] = []
+    mut i = 0
+    while (i < wotsSigLen) {
+        sigWots.push(sigXmss[i])
+        i = i + 1
+    }
+    mut wAdrs = adrsCopy(adrs)
+    adrsSetType(mut wAdrs, 0)
+    adrsSetKeyPair(mut wAdrs, idx)
+    mut node = wotsPkFromSig(sigWots, msg, pkSeed, mut wAdrs, p)
+    mut treeIdx = idx
+    mut j = 0
+    while (j < p.hp) {
+        mut auth: byte[] = []
+        mut m = 0
+        while (m < n) {
+            auth.push(sigXmss[wotsSigLen + j * n + m])
+            m = m + 1
+        }
+        mut treeAdrs = adrsCopy(adrs)
+        adrsSetType(mut treeAdrs, 2)
+        adrsSetTreeHeight(mut treeAdrs, j + 1)
+        if ((treeIdx % 2) == 0) {
+            treeIdx = treeIdx / 2
+            adrsSetTreeIndex(mut treeAdrs, treeIdx)
+            node = shakeH(pkSeed, treeAdrs, concatBytes(node, auth), n)
+        } else {
+            treeIdx = (treeIdx - 1) / 2
+            adrsSetTreeIndex(mut treeAdrs, treeIdx)
+            node = shakeH(pkSeed, treeAdrs, concatBytes(auth, node), n)
+        }
+        j = j + 1
+    }
+    return node
+}
