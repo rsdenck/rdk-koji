@@ -1,4 +1,4 @@
-import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes, wotsLen1, wotsLen2, wotsLen, wotsMsgToIndices, wotsPkGen, wotsSign, wotsPkFromSig, base2b, forsSign, forsPkFromSig, xmssNode, xmssSign, xmssPkFromSig, Params } from 'pqc/slhdsa'
+import { keyGen, sign, verify, slhShake128s, slhShake128f, adrsNew, adrsSetType, adrsSetLayer, adrsSetTreeAddress, adrsSetKeyPair, adrsSetTreeHeight, adrsSetTreeIndex, adrsToBytes, wotsLen1, wotsLen2, wotsLen, wotsMsgToIndices, wotsPkGen, wotsSign, wotsPkFromSig, base2b, forsSign, forsPkFromSig, xmssNode, xmssSign, xmssPkFromSig, htSign, htVerify, Params } from 'pqc/slhdsa'
 
 function fillByte(value: int, count: int): byte[] {
     mut out: byte[] = []
@@ -142,6 +142,20 @@ test 'slhdsa_xmss_sign_pk_roundtrip' {
         i = i + 1
     }
     assert(same == true)
+}
+
+test 'slhdsa_ht_sign_verify_roundtrip' {
+    immut p: Params = { name: 'test', n: 4, h: 4, d: 2, hp: 2, a: 2, k: 2, m: 4 }
+    immut pkSeed = fillByte(0x11, p.n)
+    immut skSeed = fillByte(0x22, p.n)
+    immut msg = fillByte(0x33, p.n)
+    mut adrs = adrsNew()
+    adrsSetLayer(mut adrs, p.d - 1)
+    adrsSetTreeAddress(mut adrs, 0)
+    immut pkRoot = xmssNode(skSeed, 0, p.hp, pkSeed, adrs, p)
+    immut sig = htSign(msg, skSeed, pkSeed, 0, 0, p)
+    immut ok = htVerify(msg, sig, pkSeed, 0, 0, pkRoot, p)
+    assert(ok == true)
 }
 
 test 'slhdsa_wots_sign_pk_roundtrip' {

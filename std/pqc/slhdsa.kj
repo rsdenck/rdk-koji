@@ -65,6 +65,10 @@ export function adrsSetTree(mut a: Adrs, value: int) {
     a.words[3] = value
 }
 
+export function adrsSetTreeAddress(mut a: Adrs, value: int) {
+    adrsSetTree(mut a, value)
+}
+
 export function adrsSetType(mut a: Adrs, value: int) {
     a.words[4] = value
     // setTypeAndClear also clears lower words.
@@ -632,4 +636,63 @@ export function xmssPkFromSig(idx: int, sigXmss: byte[], msg: byte[], pkSeed: by
         j = j + 1
     }
     return node
+}
+
+// ---------------------------------------------------------------------
+// Hypertree (FIPS 205 Section 7)
+// ---------------------------------------------------------------------
+export function htSign(msg: byte[], skSeed: byte[], pkSeed: byte[], idxTree: int, idxLeaf: int, p: Params): byte[] {
+    mut adrs = adrsNew()
+    adrsSetTreeAddress(mut adrs, idxTree)
+    mut sig = xmssSign(msg, skSeed, idxLeaf, pkSeed, adrs, p)
+    mut root = xmssPkFromSig(idxLeaf, sig, msg, pkSeed, adrs, p)
+    mut j = 1
+    mut tree = idxTree
+    while (j < p.d) {
+        immut leafIdx = tree & ((1 << p.hp) - 1)
+        tree = tree >> p.hp
+        mut layerAdrs = adrsNew()
+        adrsSetLayer(mut layerAdrs, j)
+        adrsSetTreeAddress(mut layerAdrs, tree)
+        immut sigXmss = xmssSign(root, skSeed, leafIdx, pkSeed, layerAdrs, p)
+        sig = concatBytes(sig, sigXmss)
+        root = xmssPkFromSig(leafIdx, sigXmss, root, pkSeed, layerAdrs, p)
+        j = j + 1
+    }
+    return sig
+}
+
+export function htVerify(msg: byte[], sigHt: byte[], pkSeed: byte[], idxTree: int, idxLeaf: int, pkRoot: byte[], p: Params): bool {
+    mut adrs = adrsNew()
+    adrsSetTreeAddress(mut adrs, idxTree)
+    immut n = p.n
+    immut len = wotsLen(p)
+    immut xmssSigLen = (len + p.hp) * n
+    mut sigXmss: byte[] = []
+    mut i = 0
+    while (i < xmssSigLen) {
+        sigXmss.push(sigHt[i])
+        i = i + 1
+    }
+    mut node = xmssPkFromSig(idxLeaf, sigXmss, msg, pkSeed, adrs, p)
+    mut j = 1
+    mut tree = idxTree
+    mut offset = xmssSigLen
+    while (j < p.d) {
+        immut leafIdx = tree & ((1 << p.hp) - 1)
+        tree = tree >> p.hp
+        mut nextSig: byte[] = []
+        mut k = 0
+        while (k < xmssSigLen) {
+            nextSig.push(sigHt[offset + k])
+            k = k + 1
+        }
+        offset = offset + xmssSigLen
+        mut layerAdrs = adrsNew()
+        adrsSetLayer(mut layerAdrs, j)
+        adrsSetTreeAddress(mut layerAdrs, tree)
+        node = xmssPkFromSig(leafIdx, nextSig, node, pkSeed, layerAdrs, p)
+        j = j + 1
+    }
+    return bytesEqual(node, pkRoot)
 }
